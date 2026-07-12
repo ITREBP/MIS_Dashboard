@@ -1,0 +1,1117 @@
+<script>
+  // ============================================
+  // GLOBAL VARIABLES
+  // ============================================
+  let currentUser = null;
+  let dashboardData = null;
+  let studentData = [];
+  let attendanceData = null;
+  let classData = [];
+  let charts = {};
+  let currentPage = 'overview';
+  let currentStudentPage = 1;
+  const studentsPerPage = 10;
+
+  // ============================================
+  // INITIALIZATION
+  // ============================================
+  document.addEventListener('DOMContentLoaded', function() {
+    // Hide loading screen after 1.5 seconds
+    setTimeout(() => {
+      document.getElementById('loadingScreen').classList.add('hidden');
+    }, 1500);
+    
+    checkAuth();
+    setupEventListeners();
+    initCharts();
+  });
+
+  function checkAuth() {
+    const token = localStorage.getItem('managementToken');
+    if (token) {
+      google.script.run
+        .withSuccessHandler(user => {
+          if (user) {
+            currentUser = user;
+            document.getElementById('loginModal').style.display = 'none';
+            document.getElementById('dashboard').style.display = 'flex';
+            document.getElementById('userName').textContent = user.name;
+            document.getElementById('userRole').textContent = 
+              user.role.charAt(0).toUpperCase() + user.role.slice(1);
+            updateDashboard();
+          } else {
+            showLoginModal();
+          }
+        })
+        .withFailureHandler(() => showLoginModal())
+        .verifyManagementToken(token);
+    } else {
+      showLoginModal();
+    }
+  }
+
+  function showLoginModal() {
+    document.getElementById('loginModal').style.display = 'flex';
+    document.getElementById('dashboard').style.display = 'none';
+  }
+
+  function setupEventListeners() {
+    // Login form
+    document.getElementById('loginForm').addEventListener('submit', handleLogin);
+    
+    // Close modals on outside click
+    window.addEventListener('click', (e) => {
+      if (e.target.classList.contains('modal-overlay')) {
+        e.target.style.display = 'none';
+      }
+    });
+  }
+
+  // ============================================
+  // AUTHENTICATION
+  // ============================================
+  function handleLogin(e) {
+    e.preventDefault();
+    
+    const username = document.getElementById('username').value;
+    const password = document.getElementById('password').value;
+    const loginBtn = e.target.querySelector('button[type="submit"]');
+    const originalText = loginBtn.innerHTML;
+    
+    loginBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Signing in...';
+    loginBtn.disabled = true;
+    
+    google.script.run
+      .withSuccessHandler(result => {
+        loginBtn.innerHTML = originalText;
+        loginBtn.disabled = false;
+        
+        if (result.success) {
+          localStorage.setItem('managementToken', result.token);
+          currentUser = result.user;
+          document.getElementById('loginModal').style.display = 'none';
+          document.getElementById('dashboard').style.display = 'flex';
+          document.getElementById('userName').textContent = result.user.name;
+          document.getElementById('userRole').textContent = 
+            result.user.role.charAt(0).toUpperCase() + result.user.role.slice(1);
+          updateDashboard();
+        } else {
+          document.getElementById('loginError').textContent = result.message;
+          document.getElementById('loginError').style.display = 'block';
+        }
+      })
+      .withFailureHandler(error => {
+        loginBtn.innerHTML = originalText;
+        loginBtn.disabled = false;
+        document.getElementById('loginError').textContent = 'Login failed. Please try again.';
+        document.getElementById('loginError').style.display = 'block';
+      })
+      .managementLogin(username, password);
+  }
+
+  function togglePassword() {
+    const passwordInput = document.getElementById('password');
+    const icon = document.querySelector('.password-toggle i');
+    
+    if (passwordInput.type === 'password') {
+      passwordInput.type = 'text';
+      icon.classList.remove('fa-eye');
+      icon.classList.add('fa-eye-slash');
+    } else {
+      passwordInput.type = 'password';
+      icon.classList.remove('fa-eye-slash');
+      icon.classList.add('fa-eye');
+    }
+  }
+
+  function showLogoutConfirm() {
+    document.getElementById('logoutModal').style.display = 'flex';
+  }
+
+  function closeLogoutModal() {
+    document.getElementById('logoutModal').style.display = 'none';
+  }
+
+  function logout() {
+    localStorage.removeItem('managementToken');
+    currentUser = null;
+    closeLogoutModal();
+    showLoginModal();
+  }
+
+  // ============================================
+  // SIDEBAR
+  // ============================================
+  function toggleSidebar() {
+    const sidebar = document.getElementById('sidebar');
+    sidebar.classList.toggle('collapsed');
+  }
+
+  function switchPage(pageId) {
+    // Update active nav item
+    document.querySelectorAll('.nav-item').forEach(item => {
+      item.classList.remove('active');
+    });
+    document.querySelector(`[data-page="${pageId}"]`).classList.add('active');
+    
+    // Update page title
+    const titles = {
+      'overview': 'Dashboard Overview',
+      'students': 'Student Analytics',
+      'attendance': 'Attendance Summary',
+      'classes': 'Class Analysis',
+      'trends': 'Trends & Patterns'
+    };
+    
+    document.getElementById('pageTitle').textContent = titles[pageId];
+    document.getElementById('pageSubtitle').innerHTML = 
+      `Welcome back, ${currentUser?.name}! Here's your ${titles[pageId].toLowerCase()}.`;
+    
+    // Show selected page
+    document.querySelectorAll('.page').forEach(page => {
+      page.classList.remove('active');
+    });
+    document.getElementById(`page-${pageId}`).classList.add('active');
+    
+    currentPage = pageId;
+    
+    // Load page data
+    switch(pageId) {
+      case 'overview':
+        updateDashboard();
+        break;
+      case 'students':
+        loadStudents();
+        break;
+      case 'attendance':
+        loadAttendance();
+        break;
+      case 'classes':
+        loadClasses();
+        break;
+      case 'trends':
+        loadTrends();
+        break;
+    }
+  }
+
+  // ============================================
+  // DASHBOARD DATA
+  // ============================================
+  function updateDashboard() {
+    const range = document.getElementById('dateRange').value;
+    
+    showLoading();
+    
+    google.script.run
+      .withSuccessHandler(data => {
+        dashboardData = data;
+        updateKPIs(data.summary);
+        updateAttendanceTrendChart(data.trends);
+        updateGenderChart(data.genderData);
+        updateWeeklyChart(data.trends.weekly);
+        updateTopClassesChart(data.classStats);
+        updateActivityFeed(data.recentActivity);
+        hideLoading();
+      })
+      .withFailureHandler(error => {
+        console.error('Error updating dashboard:', error);
+        showNotification('Failed to load dashboard data', 'error');
+        hideLoading();
+      })
+      .getDashboardData(range);
+  }
+
+  function refreshData() {
+    const btn = document.querySelector('.refresh-btn');
+    btn.classList.add('rotating');
+    updateDashboard();
+    setTimeout(() => btn.classList.remove('rotating'), 1000);
+  }
+
+  function updateKPIs(summary) {
+    animateNumber('totalStudents', summary.totalStudents);
+    animateNumber('activeStudents', summary.activeStudents);
+    animateNumber('attendanceRate', summary.attendanceRate, '%');
+    animateNumber('inactiveStudents', summary.inactiveStudents);
+  }
+
+  function animateNumber(elementId, finalValue, suffix = '') {
+    const element = document.getElementById(elementId);
+    const startValue = parseInt(element.textContent) || 0;
+    const duration = 1000;
+    const startTime = performance.now();
+    
+    function update(currentTime) {
+      const elapsed = currentTime - startTime;
+      const progress = Math.min(elapsed / duration, 1);
+      const currentValue = Math.floor(startValue + (finalValue - startValue) * progress);
+      
+      element.textContent = currentValue + suffix;
+      
+      if (progress < 1) {
+        requestAnimationFrame(update);
+      }
+    }
+    
+    requestAnimationFrame(update);
+  }
+
+  // ============================================
+  // CHART FUNCTIONS
+  // ============================================
+  function initCharts() {
+    Chart.register(ChartDataLabels);
+    
+    // Attendance Trend Chart
+    const trendCtx = document.getElementById('attendanceTrendChart').getContext('2d');
+    charts.attendanceTrend = new Chart(trendCtx, {
+      type: 'line',
+      data: {
+        labels: [],
+        datasets: [{
+          label: 'Attendance Rate',
+          data: [],
+          borderColor: '#6366f1',
+          backgroundColor: 'rgba(99, 102, 241, 0.1)',
+          tension: 0.4,
+          fill: true,
+          pointBackgroundColor: '#6366f1',
+          pointBorderColor: 'white',
+          pointBorderWidth: 2,
+          pointRadius: 4,
+          pointHoverRadius: 6
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: { display: false },
+          tooltip: {
+            backgroundColor: 'white',
+            titleColor: '#1e293b',
+            bodyColor: '#64748b',
+            borderColor: '#e2e8f0',
+            borderWidth: 1,
+            padding: 12,
+            boxPadding: 6,
+            usePointStyle: true,
+            callbacks: {
+              label: (context) => `Rate: ${context.raw}%`
+            }
+          }
+        },
+        scales: {
+          y: {
+            beginAtZero: true,
+            max: 100,
+            grid: { color: '#e2e8f0' },
+            title: { display: true, text: 'Attendance %' }
+          }
+        }
+      }
+    });
+
+    // Gender Chart
+    const genderCtx = document.getElementById('genderChart').getContext('2d');
+    charts.gender = new Chart(genderCtx, {
+      type: 'doughnut',
+      data: {
+        labels: ['Male', 'Female'],
+        datasets: [{
+          data: [0, 0],
+          backgroundColor: ['#6366f1', '#ec4899'],
+          borderWidth: 0,
+          hoverOffset: 4
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: { position: 'bottom' },
+          tooltip: {
+            callbacks: {
+              label: (context) => `${context.label}: ${context.raw} (${Math.round(context.raw / (context.dataset.data[0] + context.dataset.data[1]) * 100)}%)`
+            }
+          }
+        },
+        cutout: '70%'
+      }
+    });
+
+    // Weekly Chart
+    const weeklyCtx = document.getElementById('weeklyChart').getContext('2d');
+    charts.weekly = new Chart(weeklyCtx, {
+      type: 'bar',
+      data: {
+        labels: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
+        datasets: [{
+          label: 'Attendance %',
+          data: [0, 0, 0, 0, 0, 0, 0],
+          backgroundColor: '#6366f1',
+          borderRadius: 6
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: { display: false }
+        },
+        scales: {
+          y: {
+            beginAtZero: true,
+            max: 100,
+            grid: { color: '#e2e8f0' }
+          }
+        }
+      }
+    });
+
+    // Top Classes Chart
+    const topCtx = document.getElementById('topClassesChart').getContext('2d');
+    charts.topClasses = new Chart(topCtx, {
+      type: 'bar',
+      data: {
+        labels: [],
+        datasets: [{
+          label: 'Attendance %',
+          data: [],
+          backgroundColor: '#10b981',
+          borderRadius: 6
+        }]
+      },
+      options: {
+        indexAxis: 'y',
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: { display: false }
+        },
+        scales: {
+          x: {
+            beginAtZero: true,
+            max: 100,
+            grid: { color: '#e2e8f0' }
+          }
+        }
+      }
+    });
+  }
+
+  function updateAttendanceTrendChart(trends) {
+    if (!trends || !trends.daily) return;
+    
+    const chart = charts.attendanceTrend;
+    chart.data.labels = trends.daily.map(d => d.date);
+    chart.data.datasets[0].data = trends.daily.map(d => d.rate);
+    chart.update();
+  }
+
+  function updateGenderChart(genderData) {
+    if (!genderData) return;
+    
+    const chart = charts.gender;
+    chart.data.datasets[0].data = [genderData.values[0], genderData.values[1]];
+    chart.update();
+  }
+
+  function updateWeeklyChart(weeklyData) {
+    if (!weeklyData) return;
+    
+    const chart = charts.weekly;
+    chart.data.datasets[0].data = weeklyData.map(d => d.rate);
+    chart.update();
+  }
+
+  function updateTopClassesChart(classStats) {
+    if (!classStats) return;
+    
+    const topClasses = classStats.slice(0, 8);
+    const chart = charts.topClasses;
+    chart.data.labels = topClasses.map(c => c.class);
+    chart.data.datasets[0].data = topClasses.map(c => c.rate);
+    chart.update();
+  }
+
+  // ============================================
+  // ACTIVITY FEED
+  // ============================================
+  function updateActivityFeed(activities) {
+    const container = document.getElementById('recentActivity');
+    container.innerHTML = '';
+    
+    if (!activities || activities.length === 0) {
+      container.innerHTML = '<div class="activity-item"><p class="text-muted">No recent activity</p></div>';
+      return;
+    }
+    
+    activities.forEach(activity => {
+      const item = document.createElement('div');
+      item.className = 'activity-item';
+      
+      const iconClass = activity.type === 'addition' ? 'fa-user-plus addition' : 'fa-user-minus inactivation';
+      
+      item.innerHTML = `
+        <div class="activity-icon ${activity.type}">
+          <i class="fas ${iconClass}"></i>
+        </div>
+        <div class="activity-content">
+          <div class="activity-title">${activity.name}</div>
+          <div class="activity-details">
+            <span><i class="fas fa-users"></i> ${activity.class}</span>
+            <span><i class="fas fa-id-card"></i> ${activity.id}</span>
+          </div>
+        </div>
+        <div class="activity-time">${activity.date}</div>
+      `;
+      
+      container.appendChild(item);
+    });
+  }
+
+  // ============================================
+  // STUDENT MANAGEMENT
+  // ============================================
+  function loadStudents() {
+    showLoading();
+    
+    google.script.run
+      .withSuccessHandler(data => {
+        studentData = data;
+        populateClassFilters(data);
+        displayStudentPage(1);
+        hideLoading();
+      })
+      .withFailureHandler(error => {
+        console.error('Error loading students:', error);
+        showNotification('Failed to load student data', 'error');
+        hideLoading();
+      })
+      .getStudentAnalytics({});
+  }
+
+  function populateClassFilters(students) {
+    const classes = [...new Set(students.map(s => s.class))].sort();
+    const classSelect = document.getElementById('classFilter');
+    const sectionSelect = document.getElementById('sectionFilter');
+    
+    classSelect.innerHTML = '<option value="">All Classes</option>';
+    classes.forEach(c => {
+      classSelect.appendChild(new Option(c, c));
+    });
+    
+    // Update sections when class changes
+    classSelect.onchange = function() {
+      updateSectionOptions(students, this.value);
+      filterStudents();
+    };
+  }
+
+  function updateSectionOptions(students, className) {
+    const sections = className ? 
+      [...new Set(students.filter(s => s.class === className).map(s => s.section))].sort() :
+      [...new Set(students.map(s => s.section))].sort();
+    
+    const sectionSelect = document.getElementById('sectionFilter');
+    sectionSelect.innerHTML = '<option value="">All Sections</option>';
+    sections.forEach(s => {
+      sectionSelect.appendChild(new Option(s, s));
+    });
+  }
+
+  function filterStudents() {
+    const classFilter = document.getElementById('classFilter').value;
+    const sectionFilter = document.getElementById('sectionFilter').value;
+    const statusFilter = document.getElementById('statusFilter').value;
+    const genderFilter = document.getElementById('genderFilter').value;
+    const searchTerm = document.getElementById('studentSearch').value.toLowerCase();
+    
+    let filtered = studentData;
+    
+    if (classFilter) {
+      filtered = filtered.filter(s => s.class === classFilter);
+    }
+    
+    if (sectionFilter) {
+      filtered = filtered.filter(s => s.section === sectionFilter);
+    }
+    
+    if (statusFilter) {
+      filtered = filtered.filter(s => s.status === statusFilter);
+    }
+    
+    if (genderFilter) {
+      filtered = filtered.filter(s => s.gender === genderFilter);
+    }
+    
+    if (searchTerm) {
+      filtered = filtered.filter(s => 
+        s.name.toLowerCase().includes(searchTerm) ||
+        s.id.includes(searchTerm) ||
+        s.barcode.toLowerCase().includes(searchTerm)
+      );
+    }
+    
+    displayStudentPage(1, filtered);
+  }
+
+  function displayStudentPage(page, data = studentData) {
+    currentStudentPage = page;
+    const start = (page - 1) * studentsPerPage;
+    const end = start + studentsPerPage;
+    const pageData = data.slice(start, end);
+    
+    const tbody = document.getElementById('studentTableBody');
+    tbody.innerHTML = '';
+    
+    pageData.forEach(student => {
+      const row = tbody.insertRow();
+      const attendanceColor = getAttendanceColor(student.attendanceRate);
+      
+      row.innerHTML = `
+        <td>${student.id}</td>
+        <td>${student.name}</td>
+        <td>${student.class}</td>
+        <td>${student.section}</td>
+        <td>
+          <span class="status-badge ${student.status.toLowerCase()}">
+            ${student.status}
+          </span>
+        </td>
+        <td>${student.gender}</td>
+        <td>
+          <div style="display: flex; align-items: center; gap: 0.5rem;">
+            <div class="progress-bar" style="flex: 1; width: 100px;">
+              <div class="progress-fill" style="width: ${student.attendanceRate}%; background: ${attendanceColor};"></div>
+            </div>
+            <span style="color: ${attendanceColor}; font-weight: 600;">${student.attendanceRate}%</span>
+          </div>
+        </td>
+        <td>
+          <button class="action-btn" onclick="viewStudentDetails('${student.id}')">
+            <i class="fas fa-eye"></i>
+          </button>
+        </td>
+      `;
+    });
+    
+    updatePagination(data.length);
+  }
+
+  function getAttendanceColor(rate) {
+    if (rate >= 80) return '#10b981';
+    if (rate >= 60) return '#f59e0b';
+    return '#ef4444';
+  }
+
+  function updatePagination(totalItems) {
+    const totalPages = Math.ceil(totalItems / studentsPerPage);
+    const pagination = document.getElementById('pagination');
+    const info = document.getElementById('paginationInfo');
+    
+    info.textContent = `Showing ${((currentStudentPage - 1) * studentsPerPage) + 1} to ${Math.min(currentStudentPage * studentsPerPage, totalItems)} of ${totalItems} students`;
+    
+    pagination.innerHTML = '';
+    
+    // Previous button
+    const prevBtn = document.createElement('button');
+    prevBtn.className = `page-btn ${currentStudentPage === 1 ? 'disabled' : ''}`;
+    prevBtn.innerHTML = '<i class="fas fa-chevron-left"></i>';
+    prevBtn.onclick = () => currentStudentPage > 1 && displayStudentPage(currentStudentPage - 1);
+    pagination.appendChild(prevBtn);
+    
+    // Page numbers
+    for (let i = 1; i <= Math.min(totalPages, 5); i++) {
+      const btn = document.createElement('button');
+      btn.className = `page-btn ${i === currentStudentPage ? 'active' : ''}`;
+      btn.textContent = i;
+      btn.onclick = () => displayStudentPage(i);
+      pagination.appendChild(btn);
+    }
+    
+    if (totalPages > 5) {
+      const ellipsis = document.createElement('span');
+      ellipsis.className = 'page-btn disabled';
+      ellipsis.innerHTML = '...';
+      pagination.appendChild(ellipsis);
+      
+      const lastBtn = document.createElement('button');
+      lastBtn.className = `page-btn ${totalPages === currentStudentPage ? 'active' : ''}`;
+      lastBtn.textContent = totalPages;
+      lastBtn.onclick = () => displayStudentPage(totalPages);
+      pagination.appendChild(lastBtn);
+    }
+    
+    // Next button
+    const nextBtn = document.createElement('button');
+    nextBtn.className = `page-btn ${currentStudentPage === totalPages ? 'disabled' : ''}`;
+    nextBtn.innerHTML = '<i class="fas fa-chevron-right"></i>';
+    nextBtn.onclick = () => currentStudentPage < totalPages && displayStudentPage(currentStudentPage + 1);
+    pagination.appendChild(nextBtn);
+  }
+
+  function viewStudentDetails(studentId) {
+    const student = studentData.find(s => s.id === studentId);
+    if (!student) return;
+    
+    // Create modal with student details
+    const modal = document.createElement('div');
+    modal.className = 'modal-overlay';
+    modal.style.display = 'flex';
+    
+    modal.innerHTML = `
+      <div class="modal-container" style="max-width: 500px;">
+        <div class="modal-header">
+          <h2>Student Details</h2>
+        </div>
+        <div class="login-form">
+          <div style="margin-bottom: 1rem;">
+            <div style="display: flex; justify-content: space-between; padding: 0.5rem 0; border-bottom: 1px solid var(--border-light);">
+              <span style="color: var(--text-light);">Name:</span>
+              <span style="font-weight: 600;">${student.name}</span>
+            </div>
+            <div style="display: flex; justify-content: space-between; padding: 0.5rem 0; border-bottom: 1px solid var(--border-light);">
+              <span style="color: var(--text-light);">Student ID:</span>
+              <span style="font-weight: 600;">${student.id}</span>
+            </div>
+            <div style="display: flex; justify-content: space-between; padding: 0.5rem 0; border-bottom: 1px solid var(--border-light);">
+              <span style="color: var(--text-light);">Barcode:</span>
+              <span style="font-weight: 600;">${student.barcode}</span>
+            </div>
+            <div style="display: flex; justify-content: space-between; padding: 0.5rem 0; border-bottom: 1px solid var(--border-light);">
+              <span style="color: var(--text-light);">Class:</span>
+              <span style="font-weight: 600;">${student.class}-${student.section}</span>
+            </div>
+            <div style="display: flex; justify-content: space-between; padding: 0.5rem 0; border-bottom: 1px solid var(--border-light);">
+              <span style="color: var(--text-light);">Status:</span>
+              <span style="font-weight: 600;">${student.status}</span>
+            </div>
+            <div style="display: flex; justify-content: space-between; padding: 0.5rem 0; border-bottom: 1px solid var(--border-light);">
+              <span style="color: var(--text-light);">Gender:</span>
+              <span style="font-weight: 600;">${student.gender}</span>
+            </div>
+            <div style="display: flex; justify-content: space-between; padding: 0.5rem 0; border-bottom: 1px solid var(--border-light);">
+              <span style="color: var(--text-light);">Date Joined:</span>
+              <span style="font-weight: 600;">${student.dateOfJoining}</span>
+            </div>
+            <div style="display: flex; justify-content: space-between; padding: 0.5rem 0; border-bottom: 1px solid var(--border-light);">
+              <span style="color: var(--text-light);">Attendance Rate:</span>
+              <span style="font-weight: 600; color: ${getAttendanceColor(student.attendanceRate)};">${student.attendanceRate}%</span>
+            </div>
+            <div style="display: flex; justify-content: space-between; padding: 0.5rem 0;">
+              <span style="color: var(--text-light);">Total Days:</span>
+              <span style="font-weight: 600;">${student.totalDays}</span>
+            </div>
+          </div>
+          <button class="btn-primary" onclick="this.closest('.modal-overlay').remove()">
+            Close
+          </button>
+        </div>
+      </div>
+    `;
+    
+    document.body.appendChild(modal);
+  }
+
+  // ============================================
+  // ATTENDANCE PAGE
+  // ============================================
+  function loadAttendance() {
+    const range = document.getElementById('dateRange').value;
+    const dates = getDateRangeFromValue(range);
+    
+    showLoading();
+    
+    google.script.run
+      .withSuccessHandler(data => {
+        attendanceData = data;
+        updateAttendanceSummary(data.summary);
+        updateAttendanceChart(data.trendData);
+        updateClassAttendanceTable(data.classRates);
+        hideLoading();
+      })
+      .withFailureHandler(error => {
+        console.error('Error loading attendance:', error);
+        showNotification('Failed to load attendance data', 'error');
+        hideLoading();
+      })
+      .getAttendanceAnalytics(dates);
+  }
+
+  function getDateRangeFromValue(range) {
+    const endDate = new Date();
+    const startDate = new Date();
+    
+    switch(range) {
+      case '7days':
+        startDate.setDate(startDate.getDate() - 7);
+        break;
+      case '30days':
+        startDate.setDate(startDate.getDate() - 30);
+        break;
+      case '90days':
+        startDate.setDate(startDate.getDate() - 90);
+        break;
+      case 'year':
+        startDate.setFullYear(startDate.getFullYear() - 1);
+        break;
+    }
+    
+    return {
+      startDate: startDate.toISOString().split('T')[0],
+      endDate: endDate.toISOString().split('T')[0]
+    };
+  }
+
+  function updateAttendanceSummary(summary) {
+    document.getElementById('attTotalDays').textContent = summary.totalDays;
+    document.getElementById('attTotalPresent').textContent = summary.totalPresent;
+    document.getElementById('attTotalAbsent').textContent = summary.totalAbsent;
+    document.getElementById('attTotalLeaves').textContent = summary.totalLeaves;
+    document.getElementById('attAverage').textContent = summary.averageRate + '%';
+  }
+
+  function updateAttendanceChart(trendData) {
+    if (!trendData) return;
+    
+    const ctx = document.getElementById('attendanceChart').getContext('2d');
+    
+    if (charts.attendance) {
+      charts.attendance.destroy();
+    }
+    
+    charts.attendance = new Chart(ctx, {
+      type: 'bar',
+      data: {
+        labels: trendData.labels,
+        datasets: [
+          {
+            label: 'Present',
+            data: trendData.present,
+            backgroundColor: '#10b981',
+            borderRadius: 6
+          },
+          {
+            label: 'Absent',
+            data: trendData.absent,
+            backgroundColor: '#ef4444',
+            borderRadius: 6
+          },
+          {
+            label: 'Leave',
+            data: trendData.leave,
+            backgroundColor: '#f59e0b',
+            borderRadius: 6
+          }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: { position: 'top' }
+        },
+        scales: {
+          x: { stacked: true },
+          y: { stacked: true }
+        }
+      }
+    });
+  }
+
+  function updateClassAttendanceTable(classRates) {
+    const tbody = document.getElementById('classAttendanceBody');
+    tbody.innerHTML = '';
+    
+    if (!classRates || classRates.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="5" style="text-align: center;">No data available</td></tr>';
+      return;
+    }
+    
+    classRates.forEach(cls => {
+      const row = tbody.insertRow();
+      const trendIcon = cls.rate > 75 ? '↑' : cls.rate > 50 ? '→' : '↓';
+      const trendColor = cls.rate > 75 ? '#10b981' : cls.rate > 50 ? '#f59e0b' : '#ef4444';
+      
+      row.innerHTML = `
+        <td>${cls.class}</td>
+        <td>
+          <div style="display: flex; align-items: center; gap: 0.5rem;">
+            <div class="progress-bar" style="flex: 1; width: 100px;">
+              <div class="progress-fill" style="width: ${cls.rate}%; background: ${trendColor};"></div>
+            </div>
+            <span style="color: ${trendColor}; font-weight: 600;">${cls.rate}%</span>
+          </div>
+        </td>
+        <td>${cls.present}</td>
+        <td>${cls.total}</td>
+        <td style="color: ${trendColor};">${trendIcon}</td>
+      `;
+    });
+  }
+
+  // ============================================
+  // CLASSES PAGE
+  // ============================================
+  function loadClasses() {
+    const range = document.getElementById('dateRange').value;
+    const dates = getDateRangeFromValue(range);
+    
+    showLoading();
+    
+    google.script.run
+      .withSuccessHandler(data => {
+        classData = data;
+        displayClasses(data);
+        hideLoading();
+      })
+      .withFailureHandler(error => {
+        console.error('Error loading classes:', error);
+        showNotification('Failed to load class data', 'error');
+        hideLoading();
+      })
+      .getClassAnalytics(null, dates);
+  }
+
+  function displayClasses(classes) {
+    const grid = document.getElementById('classesGrid');
+    grid.innerHTML = '';
+    
+    if (!classes || classes.length === 0) {
+      grid.innerHTML = '<p class="text-muted" style="text-align: center; padding: 2rem;">No class data available</p>';
+      return;
+    }
+    
+    classes.sort((a, b) => b.attendanceRate - a.attendanceRate);
+    
+    classes.forEach(cls => {
+      const card = document.createElement('div');
+      card.className = 'class-card';
+      
+      const attendanceColor = getAttendanceColor(cls.attendanceRate);
+      
+      card.innerHTML = `
+        <div class="class-header">
+          <span class="class-name">${cls.classSection}</span>
+          <span class="class-badge">${cls.totalStudents} Students</span>
+        </div>
+        <div class="class-stats">
+          <div class="stat-item">
+            <span class="stat-label">Active Students</span>
+            <span class="stat-value">${cls.activeStudents}</span>
+          </div>
+          <div class="stat-item">
+            <span class="stat-label">Inactive Students</span>
+            <span class="stat-value">${cls.inactiveStudents}</span>
+          </div>
+          <div class="stat-item">
+            <span class="stat-label">Attendance Records</span>
+            <span class="stat-value">${cls.totalAttendance}</span>
+          </div>
+        </div>
+        <div class="progress-bar">
+          <div class="progress-fill" style="width: ${cls.attendanceRate}%; background: ${attendanceColor};"></div>
+        </div>
+        <div style="display: flex; justify-content: space-between; margin-top: 1rem;">
+          <span style="color: var(--text-light);">Attendance Rate</span>
+          <span style="color: ${attendanceColor}; font-weight: 600;">${cls.attendanceRate}%</span>
+        </div>
+      `;
+      
+      grid.appendChild(card);
+    });
+  }
+
+  // ============================================
+  // TRENDS PAGE
+  // ============================================
+  function loadTrends() {
+    if (!dashboardData || !dashboardData.trends) {
+      updateDashboard();
+      setTimeout(() => loadTrends(), 1000);
+      return;
+    }
+    
+    updateMonthlyTrendChart(dashboardData.trends.monthly);
+    updateDayOfWeekChart(dashboardData.trends.weekly);
+  }
+
+  function updateMonthlyTrendChart(monthlyData) {
+    if (!monthlyData) return;
+    
+    const ctx = document.getElementById('monthlyTrendChart').getContext('2d');
+    
+    if (charts.monthlyTrend) {
+      charts.monthlyTrend.destroy();
+    }
+    
+    charts.monthlyTrend = new Chart(ctx, {
+      type: 'line',
+      data: {
+        labels: monthlyData.map(m => m.month),
+        datasets: [{
+          label: 'Attendance %',
+          data: monthlyData.map(m => m.rate),
+          borderColor: '#6366f1',
+          backgroundColor: 'rgba(99, 102, 241, 0.1)',
+          tension: 0.4,
+          fill: true,
+          pointBackgroundColor: '#6366f1'
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: { display: false }
+        },
+        scales: {
+          y: {
+            beginAtZero: true,
+            max: 100
+          }
+        }
+      }
+    });
+  }
+
+  function updateDayOfWeekChart(weeklyData) {
+    if (!weeklyData) return;
+    
+    const ctx = document.getElementById('dayOfWeekChart').getContext('2d');
+    
+    if (charts.dayOfWeek) {
+      charts.dayOfWeek.destroy();
+    }
+    
+    charts.dayOfWeek = new Chart(ctx, {
+      type: 'bar',
+      data: {
+        labels: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
+        datasets: [{
+          data: weeklyData.map(d => d.rate),
+          backgroundColor: '#ec4899',
+          borderRadius: 6
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: { display: false },
+          datalabels: {
+            anchor: 'end',
+            align: 'top',
+            formatter: (value) => value + '%'
+          }
+        },
+        scales: {
+          y: {
+            beginAtZero: true,
+            max: 100
+          }
+        }
+      }
+    });
+  }
+
+  // ============================================
+  // EXPORT FUNCTIONS
+  // ============================================
+  function exportStudentData() {
+    showLoading();
+    
+    const filters = {
+      class: document.getElementById('classFilter').value,
+      section: document.getElementById('sectionFilter').value,
+      status: document.getElementById('statusFilter').value,
+      gender: document.getElementById('genderFilter').value,
+      search: document.getElementById('studentSearch').value
+    };
+    
+    google.script.run
+      .withSuccessHandler(result => {
+        if (result.success) {
+          window.open(result.url, '_blank');
+          showNotification('Export successful', 'success');
+        } else {
+          showNotification(result.message, 'error');
+        }
+        hideLoading();
+      })
+      .withFailureHandler(error => {
+        console.error('Export error:', error);
+        showNotification('Export failed', 'error');
+        hideLoading();
+      })
+      .exportStudentAnalytics(filters);
+  }
+
+  function exportChart(chartType) {
+    let chart;
+    switch(chartType) {
+      case 'attendance':
+        chart = charts.attendanceTrend;
+        break;
+      default:
+        return;
+    }
+    
+    if (!chart) return;
+    
+    const canvas = chart.canvas;
+    const image = canvas.toDataURL('image/png');
+    
+    const link = document.createElement('a');
+    link.download = `${chartType}_chart_${new Date().toISOString().split('T')[0]}.png`;
+    link.href = image;
+    link.click();
+  }
+
+  // ============================================
+  // UTILITY FUNCTIONS
+  // ============================================
+  function showLoading() {
+    // Could add a global loading indicator
+  }
+
+  function hideLoading() {
+    // Could hide global loading indicator
+  }
+
+  function showNotification(message, type = 'info') {
+    // Create notification element
+    const notification = document.createElement('div');
+    notification.className = `notification ${type}`;
+    notification.innerHTML = `
+      <i class="fas fa-${type === 'success' ? 'check-circle' : type === 'error' ? 'exclamation-circle' : 'info-circle'}"></i>
+      <span>${message}</span>
+    `;
+    
+    // Style notification
+    notification.style.position = 'fixed';
+    notification.style.top = '20px';
+    notification.style.right = '20px';
+    notification.style.padding = '1rem 1.5rem';
+    notification.style.background = type === 'success' ? '#10b981' : type === 'error' ? '#ef4444' : '#3b82f6';
+    notification.style.color = 'white';
+    notification.style.borderRadius = 'var(--radius-md)';
+    notification.style.boxShadow = 'var(--shadow-lg)';
+    notification.style.zIndex = '9999';
+    notification.style.display = 'flex';
+    notification.style.alignItems = 'center';
+    notification.style.gap = '0.75rem';
+    notification.style.animation = 'slideIn 0.3s ease';
+    
+    document.body.appendChild(notification);
+    
+    // Remove after 3 seconds
+    setTimeout(() => {
+      notification.style.animation = 'fadeOut 0.3s ease';
+      setTimeout(() => notification.remove(), 300);
+    }, 3000);
+  }
+</script>

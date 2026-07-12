@@ -1,0 +1,451 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Management Dashboard - Student Analytics</title>
+  
+  <!-- Fonts & Icons -->
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  
+  <!-- Styles -->
+  <?!= include('Management_Styles'); ?>
+</head>
+<body>
+  <div id="app">
+    <!-- Loading Screen -->
+    <div class="loading-screen" id="loadingScreen">
+      <div class="loading-spinner">
+        <div class="spinner-circle"></div>
+        <div class="spinner-circle"></div>
+        <div class="spinner-circle"></div>
+      </div>
+      <p class="loading-text">Loading Dashboard...</p>
+    </div>
+
+    <!-- Login Modal -->
+    <div class="modal-overlay" id="loginModal">
+      <div class="modal-container">
+        <div class="modal-header">
+          <h2><i class="fas fa-chart-line"></i> Management Portal</h2>
+          <p>Sign in to access analytics dashboard</p>
+        </div>
+        <form id="loginForm" class="login-form">
+          <div class="form-group">
+            <label for="username">
+              <i class="fas fa-user"></i>
+              Username
+            </label>
+            <input type="text" id="username" placeholder="Enter your username" required>
+          </div>
+          <div class="form-group">
+            <label for="password">
+              <i class="fas fa-lock"></i>
+              Password
+            </label>
+            <div class="password-input">
+              <input type="password" id="password" placeholder="Enter your password" required>
+              <button type="button" class="password-toggle" onclick="togglePassword()">
+                <i class="fas fa-eye"></i>
+              </button>
+            </div>
+          </div>
+          <div class="form-error" id="loginError"></div>
+          <button type="submit" class="login-btn">
+            <span>Sign In</span>
+            <i class="fas fa-arrow-right"></i>
+          </button>
+        </form>
+      </div>
+    </div>
+
+    <!-- Main Dashboard -->
+    <div class="dashboard" id="dashboard" style="display: none;">
+      <!-- Sidebar -->
+      <aside class="sidebar" id="sidebar">
+        <div class="sidebar-header">
+          <div class="logo">
+            <i class="fas fa-chart-pie"></i>
+            <span>Analytics</span>
+          </div>
+          <button class="sidebar-toggle" onclick="toggleSidebar()">
+            <i class="fas fa-chevron-left"></i>
+          </button>
+        </div>
+        
+        <nav class="sidebar-nav">
+          <div class="nav-section">
+            <div class="nav-section-title">Main</div>
+            <a href="#" class="nav-item active" data-page="overview" onclick="switchPage('overview')">
+              <i class="fas fa-tachometer-alt"></i>
+              <span>Overview</span>
+            </a>
+            <a href="#" class="nav-item" data-page="students" onclick="switchPage('students')">
+              <i class="fas fa-users"></i>
+              <span>Students</span>
+            </a>
+            <a href="#" class="nav-item" data-page="attendance" onclick="switchPage('attendance')">
+              <i class="fas fa-calendar-check"></i>
+              <span>Attendance</span>
+            </a>
+          </div>
+          
+          <div class="nav-section">
+            <div class="nav-section-title">Analytics</div>
+            <a href="#" class="nav-item" data-page="classes" onclick="switchPage('classes')">
+              <i class="fas fa-chalkboard-teacher"></i>
+              <span>Classes</span>
+            </a>
+            <a href="#" class="nav-item" data-page="trends" onclick="switchPage('trends')">
+              <i class="fas fa-chart-bar"></i>
+              <span>Trends</span>
+            </a>
+          </div>
+        </nav>
+        
+        <div class="sidebar-footer">
+          <div class="user-info">
+            <div class="user-avatar">
+              <i class="fas fa-user-circle"></i>
+            </div>
+            <div class="user-details">
+              <span class="user-name" id="userName">Admin</span>
+              <span class="user-role" id="userRole">Administrator</span>
+            </div>
+          </div>
+          <button class="logout-btn" onclick="showLogoutConfirm()">
+            <i class="fas fa-sign-out-alt"></i>
+          </button>
+        </div>
+      </aside>
+
+      <!-- Main Content -->
+      <main class="main-content" id="mainContent">
+        <!-- Top Bar -->
+        <header class="top-bar">
+          <div class="page-title">
+            <h1 id="pageTitle">Dashboard Overview</h1>
+            <p id="pageSubtitle">Welcome back! Here's what's happening today.</p>
+          </div>
+          
+          <div class="top-bar-actions">
+            <div class="date-range-selector">
+              <select id="dateRange" onchange="updateDashboard()">
+                <option value="7days">Last 7 Days</option>
+                <option value="30days" selected>Last 30 Days</option>
+                <option value="90days">Last 90 Days</option>
+                <option value="year">Last Year</option>
+              </select>
+              <i class="fas fa-calendar-alt"></i>
+            </div>
+            
+            <button class="refresh-btn" onclick="refreshData()">
+              <i class="fas fa-sync-alt"></i>
+            </button>
+          </div>
+        </header>
+
+        <!-- Dashboard Pages -->
+        <div class="pages">
+          <!-- Overview Page -->
+          <div class="page active" id="page-overview">
+            <div class="kpi-grid">
+              <div class="kpi-card" data-delay="0">
+                <div class="kpi-icon" style="background: linear-gradient(135deg, #4158D0, #C850C0)">
+                  <i class="fas fa-users"></i>
+                </div>
+                <div class="kpi-content">
+                  <h3 id="totalStudents">0</h3>
+                  <p>Total Students</p>
+                </div>
+                <div class="kpi-trend positive">
+                  <i class="fas fa-arrow-up"></i>
+                  <span id="studentTrend">+5%</span>
+                </div>
+              </div>
+              
+              <div class="kpi-card" data-delay="100">
+                <div class="kpi-icon" style="background: linear-gradient(135deg, #FF6B6B, #4ECDC4)">
+                  <i class="fas fa-user-check"></i>
+                </div>
+                <div class="kpi-content">
+                  <h3 id="activeStudents">0</h3>
+                  <p>Active Students</p>
+                </div>
+              </div>
+              
+              <div class="kpi-card" data-delay="200">
+                <div class="kpi-icon" style="background: linear-gradient(135deg, #F9D423, #F83600)">
+                  <i class="fas fa-percent"></i>
+                </div>
+                <div class="kpi-content">
+                  <h3 id="attendanceRate">0%</h3>
+                  <p>Attendance Rate</p>
+                </div>
+                <div class="kpi-trend positive">
+                  <i class="fas fa-arrow-up"></i>
+                  <span id="attendanceTrend">+2%</span>
+                </div>
+              </div>
+              
+              <div class="kpi-card" data-delay="300">
+                <div class="kpi-icon" style="background: linear-gradient(135deg, #12c2e9, #c471ed)">
+                  <i class="fas fa-user-graduate"></i>
+                </div>
+                <div class="kpi-content">
+                  <h3 id="inactiveStudents">0</h3>
+                  <p>Inactive</p>
+                </div>
+              </div>
+            </div>
+
+            <div class="charts-grid">
+              <div class="chart-card" data-delay="400">
+                <div class="card-header">
+                  <h3>
+                    <i class="fas fa-chart-line"></i>
+                    Attendance Trend
+                  </h3>
+                  <div class="card-actions">
+                    <button class="btn-icon" onclick="exportChart('attendance')">
+                      <i class="fas fa-download"></i>
+                    </button>
+                  </div>
+                </div>
+                <div class="card-body">
+                  <canvas id="attendanceTrendChart"></canvas>
+                </div>
+              </div>
+              
+              <div class="chart-card" data-delay="500">
+                <div class="card-header">
+                  <h3>
+                    <i class="fas fa-venus-mars"></i>
+                    Gender Distribution
+                  </h3>
+                </div>
+                <div class="card-body">
+                  <canvas id="genderChart"></canvas>
+                </div>
+              </div>
+            </div>
+
+            <div class="charts-grid" style="grid-template-columns: 1fr 1fr;">
+              <div class="chart-card" data-delay="600">
+                <div class="card-header">
+                  <h3>
+                    <i class="fas fa-calendar-week"></i>
+                    Weekly Pattern
+                  </h3>
+                </div>
+                <div class="card-body">
+                  <canvas id="weeklyChart"></canvas>
+                </div>
+              </div>
+              
+              <div class="chart-card" data-delay="700">
+                <div class="card-header">
+                  <h3>
+                    <i class="fas fa-trophy"></i>
+                    Top Classes
+                  </h3>
+                </div>
+                <div class="card-body">
+                  <canvas id="topClassesChart"></canvas>
+                </div>
+              </div>
+            </div>
+
+            <div class="activity-feed" data-delay="800">
+              <div class="card-header">
+                <h3>
+                  <i class="fas fa-history"></i>
+                  Recent Activity
+                </h3>
+              </div>
+              <div class="activity-list" id="recentActivity">
+                <!-- Dynamic content -->
+              </div>
+            </div>
+          </div>
+
+          <!-- Students Page -->
+          <div class="page" id="page-students">
+            <div class="data-table-container">
+              <div class="table-header">
+                <div class="table-search">
+                  <i class="fas fa-search"></i>
+                  <input type="text" placeholder="Search students..." id="studentSearch" onkeyup="filterStudents()">
+                </div>
+                <div class="table-filters">
+                  <select id="classFilter" onchange="filterStudents()">
+                    <option value="">All Classes</option>
+                  </select>
+                  <select id="sectionFilter" onchange="filterStudents()">
+                    <option value="">All Sections</option>
+                  </select>
+                  <select id="statusFilter" onchange="filterStudents()">
+                    <option value="">All Status</option>
+                    <option value="Active">Active</option>
+                    <option value="Inactive">Inactive</option>
+                  </select>
+                  <select id="genderFilter" onchange="filterStudents()">
+                    <option value="">All Genders</option>
+                    <option value="Male">Male</option>
+                    <option value="Female">Female</option>
+                  </select>
+                  <button class="btn-primary" onclick="exportStudentData()">
+                    <i class="fas fa-download"></i>
+                    Export
+                  </button>
+                </div>
+              </div>
+              
+              <div class="table-wrapper">
+                <table id="studentTable">
+                  <thead>
+                    <tr>
+                      <th>ID</th>
+                      <th>Name</th>
+                      <th>Class</th>
+                      <th>Section</th>
+                      <th>Status</th>
+                      <th>Gender</th>
+                      <th>Attendance %</th>
+                      <th>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody id="studentTableBody">
+                    <!-- Dynamic content -->
+                  </tbody>
+                </table>
+              </div>
+              
+              <div class="table-footer">
+                <div class="pagination-info" id="paginationInfo"></div>
+                <div class="pagination" id="pagination"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Attendance Page -->
+          <div class="page" id="page-attendance">
+            <div class="attendance-summary">
+              <div class="summary-card">
+                <div class="summary-value" id="attTotalDays">0</div>
+                <div class="summary-label">Total Days</div>
+              </div>
+              <div class="summary-card">
+                <div class="summary-value" id="attTotalPresent">0</div>
+                <div class="summary-label">Present</div>
+              </div>
+              <div class="summary-card">
+                <div class="summary-value" id="attTotalAbsent">0</div>
+                <div class="summary-label">Absent</div>
+              </div>
+              <div class="summary-card">
+                <div class="summary-value" id="attTotalLeaves">0</div>
+                <div class="summary-label">Leaves</div>
+              </div>
+              <div class="summary-card">
+                <div class="summary-value" id="attAverage">0%</div>
+                <div class="summary-label">Average</div>
+              </div>
+            </div>
+
+            <div class="chart-card">
+              <div class="card-header">
+                <h3>
+                  <i class="fas fa-chart-bar"></i>
+                  Daily Attendance Breakdown
+                </h3>
+              </div>
+              <div class="card-body">
+                <canvas id="attendanceChart"></canvas>
+              </div>
+            </div>
+
+            <div class="data-table-container">
+              <div class="table-header">
+                <h3>Class Performance</h3>
+              </div>
+              <div class="table-wrapper">
+                <table id="classAttendanceTable">
+                  <thead>
+                    <tr>
+                      <th>Class</th>
+                      <th>Attendance %</th>
+                      <th>Present</th>
+                      <th>Total</th>
+                      <th>Trend</th>
+                    </tr>
+                  </thead>
+                  <tbody id="classAttendanceBody">
+                    <!-- Dynamic content -->
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <!-- Classes Page -->
+          <div class="page" id="page-classes">
+            <div class="classes-grid" id="classesGrid">
+              <!-- Dynamic content -->
+            </div>
+          </div>
+
+          <!-- Trends Page -->
+          <div class="page" id="page-trends">
+            <div class="charts-grid" style="grid-template-columns: 1fr 1fr;">
+              <div class="chart-card">
+                <div class="card-header">
+                  <h3>
+                    <i class="fas fa-chart-line"></i>
+                    Monthly Trend
+                  </h3>
+                </div>
+                <div class="card-body">
+                  <canvas id="monthlyTrendChart"></canvas>
+                </div>
+              </div>
+              
+              <div class="chart-card">
+                <div class="card-header">
+                  <h3>
+                    <i class="fas fa-calendar-alt"></i>
+                    Day of Week Pattern
+                  </h3>
+                </div>
+                <div class="card-body">
+                  <canvas id="dayOfWeekChart"></canvas>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </main>
+    </div>
+
+    <!-- Logout Confirmation Modal -->
+    <div class="modal-overlay" id="logoutModal">
+      <div class="modal-container" style="max-width: 400px;">
+        <div class="modal-header">
+          <h2>Confirm Logout</h2>
+          <p>Are you sure you want to sign out?</p>
+        </div>
+        <div class="modal-actions">
+          <button class="btn-secondary" onclick="closeLogoutModal()">Cancel</button>
+          <button class="btn-primary" onclick="logout()">Logout</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Scripts -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0/dist/chartjs-plugin-datalabels.min.js"></script>
+  <?!= include('Management_Scripts'); ?>
+</body>
+</html>
